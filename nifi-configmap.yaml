@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nifi-customer-config
+  namespace: big-data
+data:
+  customer_details.json: |
+    {
+      "name": "John Doe",
+      "title": "engineer",
+      "city": "Nairobi"
+    }

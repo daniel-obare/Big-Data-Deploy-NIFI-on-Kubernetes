@@ -221,3 +221,236 @@ Then open your browser and visit:
   * Prometheus/Grafana for monitoring
 
 
+Here’s a cleaned-up and structured version you can use in your `README.md` for setting up **Prometheus + Grafana monitoring** for your Apache NiFi deployment on Kubernetes:
+
+---
+
+# 📈 Monitor Apache NiFi with Prometheus and Grafana on Kubernetes
+
+This guide adds **Prometheus** and **Grafana** to monitor your Apache NiFi instance running in Kubernetes.
+
+---
+
+## 🚀 1. Deploy Prometheus
+
+### 1.1 Create Monitoring Namespace
+
+```bash
+kubectl create namespace monitoring
+```
+
+---
+
+### 1.2 Prometheus Config: `prometheus-config.yaml`
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: monitoring
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+    scrape_configs:
+      - job_name: 'nifi'
+        static_configs:
+          - targets: ['nifi-service.big-data.svc.cluster.local:9092']
+```
+
+---
+
+### 1.3 Prometheus Deployment: `prometheus-deployment.yaml`
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  namespace: monitoring
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: prometheus
+  template:
+    metadata:
+      labels:
+        app: prometheus
+    spec:
+      containers:
+        - name: prometheus
+          image: prom/prometheus:latest
+          args:
+            - "--config.file=/etc/prometheus/prometheus.yml"
+          ports:
+            - containerPort: 9090
+          volumeMounts:
+            - name: config-volume
+              mountPath: /etc/prometheus
+      volumes:
+        - name: config-volume
+          configMap:
+            name: prometheus-config
+```
+
+---
+
+### 1.4 Prometheus Service: `prometheus-service.yaml`
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus-service
+  namespace: monitoring
+spec:
+  type: NodePort
+  selector:
+    app: prometheus
+  ports:
+    - port: 9090
+      targetPort: 9090
+      nodePort: 30090
+```
+
+---
+
+## 📊 2. Deploy Grafana
+
+### 2.1 Grafana Deployment: `grafana-deployment.yaml`
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+  namespace: monitoring
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: grafana
+  template:
+    metadata:
+      labels:
+        app: grafana
+    spec:
+      containers:
+        - name: grafana
+          image: grafana/grafana:latest
+          ports:
+            - containerPort: 3000
+```
+
+---
+
+### 2.2 Grafana Service: `grafana-service.yaml`
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana-service
+  namespace: monitoring
+spec:
+  type: NodePort
+  selector:
+    app: grafana
+  ports:
+    - port: 3000
+      targetPort: 3000
+      nodePort: 30030
+```
+
+---
+
+## 🔌 3. Modify NiFi Setup to Expose Metrics
+
+### 3.1 Update `nifi-statefulset.yaml`
+
+Add the following under `container.ports`:
+
+```yaml
+- containerPort: 9092
+  name: metrics
+```
+
+---
+
+### 3.2 Update `nifi-service.yaml`
+
+Modify the ports section:
+
+```yaml
+ports:
+  - port: 9443
+    targetPort: 9443
+    name: https
+  - port: 9092
+    targetPort: 9092
+    name: metrics
+```
+
+Then re-apply the changes:
+
+```bash
+kubectl apply -f nifi-statefulset.yaml
+kubectl apply -f nifi-service.yaml
+```
+
+---
+
+### 3.3 Enable PrometheusReportingTask in NiFi UI
+
+1. Open: [https://localhost:9443](https://localhost:9443)
+2. Go to **Global Menu** → **Controller Settings**
+3. Navigate to the **Reporting Tasks** tab
+4. Click ➕ to add a new Reporting Task:
+
+   * Select: `PrometheusReportingTask`
+   * Set:
+
+     * **Metrics Endpoint Port:** `9092`
+     * **Metrics Endpoint Path:** `/metrics`
+   * Click **Enable**, then **Start**
+
+> ✅ This exposes metrics at:
+> `http://<nifi-pod>:9092/metrics`
+
+---
+
+## ✅ 4. Apply All Monitoring Resources
+
+```bash
+kubectl apply -f prometheus-config.yaml
+kubectl apply -f prometheus-deployment.yaml
+kubectl apply -f prometheus-service.yaml
+kubectl apply -f grafana-deployment.yaml
+kubectl apply -f grafana-service.yaml
+```
+
+---
+
+## 🌐 Access Dashboards
+
+| Tool       | URL                                              | Port  |
+| ---------- | ------------------------------------------------ | ----- |
+| Prometheus | [http://localhost:30090](http://localhost:30090) | 30090 |
+| Grafana    | [http://localhost:30030](http://localhost:30030) | 30030 |
+
+> 🧠 Default Grafana credentials:
+> **Username:** `admin`
+> **Password:** `admin`
+
+---
+
+## 📌 Tips
+
+* In Grafana, add **Prometheus** as a data source using `http://prometheus-service:9090`
+* Import a NiFi dashboard or create your own using the `/metrics` endpoint data.
+
+---
+
+Let me know if you'd like to include a **ready-made Grafana dashboard JSON**, **ingress configuration**, or **persistent storage** for Grafana/Prometheus.

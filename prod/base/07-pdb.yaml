@@ -1,0 +1,9 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: nifi-pdb
+  namespace: big-data
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels: { app: nifi }

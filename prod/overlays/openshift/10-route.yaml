@@ -1,0 +1,15 @@
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: nifi
+  namespace: big-data
+spec:
+  host: Daniel-Obare.localdomain               # <-- change to your FQDN
+  to:
+    kind: Service
+    name: nifi
+  port:
+    targetPort: https
+  tls:
+    termination: passthrough           # keep end-to-end TLS on 8443
+  wildcardPolicy: None

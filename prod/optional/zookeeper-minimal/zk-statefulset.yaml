@@ -1,0 +1,44 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: zk
+  namespace: big-data
+  labels: { app: zk }
+spec:
+  serviceName: zk-headless
+  replicas: 3
+  selector: { matchLabels: { app: zk } }
+  podManagementPolicy: Parallel
+  template:
+    metadata:
+      labels: { app: zk }
+    spec:
+      containers:
+        - name: zookeeper
+          image: bitnami/zookeeper:3.9
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: client, containerPort: 2181 }
+            - { name: follower, containerPort: 2888 }
+            - { name: election, containerPort: 3888 }
+          env:
+            - name: ZOO_ENABLE_AUTH
+              value: "no"
+            - name: ALLOW_ANONYMOUS_LOGIN
+              value: "yes"
+            - name: ZOO_SERVER_USERS
+              value: ""
+            - name: ZOO_SERVER_PASSWORDS
+              value: ""
+            - name: ZOO_SERVERS
+              value: "zk-0.zk-headless.big-data.svc.cluster.local:2888:3888,zk-1.zk-headless.big-data.svc.cluster.local:2888:3888,zk-2.zk-headless.big-data.svc.cluster.local:2888:3888"
+            - name: ZOO_CLIENT_PORT
+              value: "2181"
+          volumeMounts:
+            - name: data
+              mountPath: /bitnami/zookeeper
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources: { requests: { storage: 10Gi } }

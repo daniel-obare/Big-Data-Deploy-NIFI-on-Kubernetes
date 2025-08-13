@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: zookeeper
+  namespace: big-data
+spec:
+  selector: { app: zk }
+  ports:
+    - name: client
+      port: 2181
+      targetPort: 2181

@@ -1,0 +1,166 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: nifi
+  namespace: big-data
+  labels: { app: nifi }
+spec:
+  serviceName: nifi-headless
+  replicas: 3
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels: { app: nifi }
+  updateStrategy:
+    type: RollingUpdate
+  template:
+    metadata:
+      labels: { app: nifi }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9010"
+    spec:
+      serviceAccountName: nifi
+      securityContext:
+        fsGroup: 1001
+        fsGroupChangePolicy: "OnRootMismatch"
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels: { app: nifi }
+                topologyKey: "kubernetes.io/hostname"
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: nifi
+          image: apache/nifi:1.25.0   # <-- pin to your approved version
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: https
+              containerPort: 8443
+            - name: cluster
+              containerPort: 11443
+            - name: s2s
+              containerPort: 10000
+            - name: jmx
+              containerPort: 9010
+          env:
+            - name: POD_IP
+              valueFrom: { fieldRef: { fieldPath: status.podIP } }
+            - name: NIFI_WEB_HTTPS_HOST
+              valueFrom: { fieldRef: { fieldPath: status.podIP } }
+            - name: NIFI_WEB_HTTPS_PORT
+              valueFrom: { configMapKeyRef: { name: nifi-env, key: NIFI_WEB_HTTPS_PORT } }
+            - name: NIFI_WEB_PROXY_CONTEXT_PATH
+              valueFrom: { configMapKeyRef: { name: nifi-env, key: NIFI_WEB_PROXY_CONTEXT_PATH } }
+            - name: NIFI_CLUSTER_IS_NODE
+              valueFrom: { configMapKeyRef: { name: nifi-env, key: NIFI_CLUSTER_IS_NODE } }
+            - name: NIFI_CLUSTER_NODE_PROTOCOL_PORT
+              valueFrom: { configMapKeyRef: { name: nifi-env, key: NIFI_CLUSTER_NODE_PROTOCOL_PORT } }
+            - name: NIFI_ZK_CONNECT_STRING
+              valueFrom: { secretKeyRef: { name: nifi-zk, key: ZK_CONNECT } }
+            - name: NIFI_SENSITIVE_PROPS_KEY
+              valueFrom: { configMapKeyRef: { name: nifi-env, key: NIFI_SENSITIVE_PROPS_KEY } }
+
+            # TLS keystore/truststore
+            - name: NIFI_SECURITY_KEYSTORE
+              value: "/opt/nifi/nifi-current/conf/keystore.p12"
+            - name: NIFI_SECURITY_KEYSTORE_TYPE
+              value: "PKCS12"
+            - name: NIFI_SECURITY_KEYSTORE_PASSWD
+              valueFrom: { secretKeyRef: { name: nifi-tls, key: KEYSTORE_PASSWORD } }
+            - name: NIFI_SECURITY_TRUSTSTORE
+              value: "/opt/nifi/nifi-current/conf/truststore.p12"
+            - name: NIFI_SECURITY_TRUSTSTORE_TYPE
+              value: "PKCS12"
+            - name: NIFI_SECURITY_TRUSTSTORE_PASSWD
+              valueFrom: { secretKeyRef: { name: nifi-tls, key: TRUSTSTORE_PASSWORD } }
+
+            # Single-user bootstrap (switch to LDAP/OIDC later)
+            - name: SINGLE_USER_USERNAME
+              valueFrom: { secretKeyRef: { name: nifi-auth, key: SINGLE_USER_USERNAME } }
+            - name: SINGLE_USER_PASSWORD
+              valueFrom: { secretKeyRef: { name: nifi-auth, key: SINGLE_USER_PASSWORD } }
+
+            # JVM heap and JMX
+            - name: NIFI_JVM_HEAP_INIT
+              valueFrom: { configMapKeyRef: { name: nifi-env, key: NIFI_JVM_HEAP_INIT } }
+            - name: NIFI_JVM_HEAP_MAX
+              valueFrom: { configMapKeyRef: { name: nifi-env, key: NIFI_JVM_HEAP_MAX } }
+            - name: JAVA_TOOL_OPTIONS
+              valueFrom: { configMapKeyRef: { name: nifi-env, key: JAVA_TOOL_OPTIONS } }
+
+          resources:
+            requests:
+              cpu: "1"
+              memory: "6Gi"
+            limits:
+              cpu: "2"
+              memory: "12Gi"
+
+          volumeMounts:
+            - name: conf-tls
+              mountPath: /opt/nifi/nifi-current/conf/keystore.p12
+              subPath: keystore.p12
+            - name: conf-tls
+              mountPath: /opt/nifi/nifi-current/conf/truststore.p12
+              subPath: truststore.p12
+            - name: flowfile-repo
+              mountPath: /opt/nifi/nifi-current/flowfile_repository
+            - name: content-repo
+              mountPath: /opt/nifi/nifi-current/content_repository
+            - name: provenance-repo
+              mountPath: /opt/nifi/nifi-current/provenance_repository
+            - name: state
+              mountPath: /opt/nifi/nifi-current/state
+
+          readinessProbe:
+            httpGet:
+              scheme: HTTPS
+              path: /nifi
+              port: 8443
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 12
+          livenessProbe:
+            tcpSocket: { port: 8443 }
+            initialDelaySeconds: 120
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+
+      volumes:
+        - name: conf-tls
+          secret:
+            secretName: nifi-tls
+
+      # OpenShift-friendly: init container to fix permissions when random UID mounts PVCs
+      initContainers:
+        - name: init-permissions
+          image: busybox:1.36
+          command: ["sh","-c","chown -R 1001:1001 /data/* || true"]
+          volumeMounts:
+            - { name: flowfile-repo,   mountPath: /data/flowfile_repository }
+            - { name: content-repo,    mountPath: /data/content_repository }
+            - { name: provenance-repo, mountPath: /data/provenance_repository }
+            - { name: state,           mountPath: /data/state }
+
+  volumeClaimTemplates:
+    - metadata: { name: flowfile-repo, labels: { app: nifi } }
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources: { requests: { storage: 50Gi } }
+    - metadata: { name: content-repo, labels: { app: nifi } }
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources: { requests: { storage: 100Gi } }
+    - metadata: { name: provenance-repo, labels: { app: nifi } }
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources: { requests: { storage: 100Gi } }
+    - metadata: { name: state, labels: { app: nifi } }
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources: { requests: { storage: 10Gi } }

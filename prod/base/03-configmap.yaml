@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nifi-env
+  namespace: big-data
+data:
+  NIFI_WEB_HTTPS_PORT: "8443"
+  NIFI_CLUSTER_IS_NODE: "true"
+  NIFI_CLUSTER_NODE_PROTOCOL_PORT: "11443"
+  # Set from secret or literal in kustomize
+  # NIFI_ZK_CONNECT_STRING: "zk-0.zk-headless.big-data.svc.cluster.local:2181,zk-1.zk-headless.big-data.svc.cluster.local:2181,zk-2.zk-headless.big-data.svc.cluster.local:2181"
+  NIFI_SENSITIVE_PROPS_KEY: "change-this-long-random-string"
+  # JVM tuning (adjust for your memory limits)
+  NIFI_JVM_HEAP_INIT: "4g"
+  NIFI_JVM_HEAP_MAX: "8g"
+  NIFI_WEB_PROXY_CONTEXT_PATH: "/"
+  # Metrics: enable JMX inside container (we’ll scrape via a sidecar or port-forward).
+  JAVA_TOOL_OPTIONS: "-Dcom.sun.management.jmxremote=true -Dcom.sun.management.jmxremote.port=9010 -Dcom.sun.management.jmxremote.rmi.port=9010 -Dcom.sun.management.jmxremote.local.only=false -Dcom.sun.management.jmxremote.authenticate=false -Dcom.sun.management.jmxremote.ssl=false"
